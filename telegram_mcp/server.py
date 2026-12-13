@@ -111,7 +111,8 @@ def chat_by_id(client, chat_id, *, title=None, username=None):
 
 
 def verified_chat(client, target):
-    return chat_by_id(client, target.chat_id, title=target.title, username=target.username)
+    title = None if target.title == str(target.chat_id) else target.title
+    return chat_by_id(client, target.chat_id, title=title, username=target.username)
 
 
 def message_data(message, target):
@@ -144,6 +145,7 @@ def list_telegram_chats() -> dict[str, Any]:
         "accounts": {
             account: {
                 **({"send_to": "*"} if profile.send_to == "*" else {}),
+                **({"read_from": "*"} if profile.read_from == "*" else {}),
                 "chats": [
                     {"alias": alias, "title": chat.title, "chat_id": chat.chat_id, "access": chat.access}
                     for alias, chat in profile.chats.items()

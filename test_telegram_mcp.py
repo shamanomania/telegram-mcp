@@ -9,7 +9,7 @@ from unittest.mock import ANY, Mock, call, patch
 from mcp.server.fastmcp.exceptions import ToolError
 
 from telegram_mcp import cli, server, tdlib_session
-from telegram_mcp.profiles import ChatProfile, edit_profiles
+from telegram_mcp.profiles import ChatProfile, edit_profiles, get_chat, parse_account
 from telegram_mcp.tdlib_session import RequestError, SendFailed, SessionError, TDLib, account_directory
 
 
@@ -524,6 +524,49 @@ class LoginCliTest(unittest.TestCase):
         self.assertEqual(stopped.exception.code, 130)
         self.assertEqual(stderr.getvalue().strip(), "Cancelled.")
 
+
+class WildcardReadTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.config = {
+            "chats": {"group": {"chat_id": -1000000000002, "title": "Group", "access": "read"}},
+            "user_id": 123,
+        }
+
+    def configure(self, **options):
+        config = {**self.config, **options}
+        (self.root / "telegram-profiles.json").write_text(json.dumps({"accounts": {"primary": config}}))
+
+    def test_numeric_chat_requires_explicit_wildcard(self):
+        self.configure()
+        with self.assertRaises(SessionError):
+            get_chat("primary", "-1000000000001", "read", self.root)
+
+    def test_wildcard_grants_only_read_access_to_numeric_chat(self):
+        self.configure(read_from="*")
+        _, chat = get_chat("primary", "-1000000000001", "read", self.root)
+        self.assertEqual(chat.chat_id, -1000000000001)
+        self.assertEqual(chat.access, "read")
+        self.assertEqual(chat.normalize_message_link("https://t.me/c/1/42"), "https://t.me/c/1/42")
+        with self.assertRaises(SessionError):
+            get_chat("primary", "-1000000000001", "send", self.root)
+        with self.assertRaises(SessionError):
+            chat.normalize_message_link("https://t.me/c/2/42")
+
+    def test_wildcard_requires_bound_account(self):
+        config = {**self.config, "user_id": None, "read_from": "*"}
+        with self.assertRaises(SessionError):
+            parse_account("primary", config)
+
+    def test_wildcard_is_reported_with_existing_aliases(self):
+        self.configure(read_from="*")
+        with patch.object(server, "ROOT", self.root):
+            account = server.list_telegram_chats()["accounts"]["primary"]
+        self.assertEqual(account["read_from"], "*")
+        self.assertEqual(account["chats"][0]["alias"], "group")
+        self.assertNotIn("send_to", account)
 
 if __name__ == "__main__":
     unittest.main()

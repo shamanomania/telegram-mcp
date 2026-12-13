@@ -173,9 +173,14 @@ telegram-mcp send-to '*'
 
 Name one recipient per message: a configured alias, an exact `@username`, or a numeric Telegram chat ID
 known to your account. The wildcard applies to text sends, including to aliases configured for reading.
-Reading a message or chat history still requires an explicit read permission for that chat.
 Use `telegram-mcp send-to configured` to restore sending only to aliases with send access.
 Both commands accept `--account` (default: `primary`).
+
+Read tools use the allowed chat aliases by default. To read any chat accessible to a
+signed-in account, set `"read_from": "*"` under that account in the local
+`telegram-profiles.json`. Pass a configured alias or the exact numeric Telegram chat ID
+as a string. The wildcard applies only to reading. Remove `read_from` to use the
+configured read permissions again.
 
 </details>
 
