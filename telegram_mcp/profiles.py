@@ -22,7 +22,7 @@ MESSAGE_LINK_OPTION = re.compile(rf"(?:single(?:=1)?|thread={POST_ID}|t=[0-9hms:
 @dataclass(frozen=True)
 class ChatProfile:
     chat_id: int
-    title: str
+    title: str | None
     access: str
     username: str | None = None
 
@@ -63,6 +63,7 @@ class AccountProfile:
     chats: dict[str, ChatProfile]
     user_id: int | None = None
     send_to: str = "configured"
+    read_from: str = "configured"
 
 
 def read_profile_document(root: Path):
@@ -126,10 +127,15 @@ def parse_account(alias, config):
         raise SessionError(f"Use 'configured' or '*' for send_to in profile {alias}.")
     if send_to == "*" and user_id is None:
         raise SessionError("Run telegram-mcp login to bind the account before enabling wildcard sends.")
+    read_from = config.get("read_from", "configured")
+    if read_from not in ("configured", "*"):
+        raise SessionError(f"Use 'configured' or '*' for read_from in profile {alias}.")
+    if read_from == "*" and user_id is None:
+        raise SessionError("Run telegram-mcp login to bind the account before enabling wildcard reads.")
     chats = {name: parse_chat(name, value) for name, value in config["chats"].items()}
     if len({chat.chat_id for chat in chats.values()}) != len(chats):
         raise SessionError(f"The same chat ID is listed twice in profile {alias}.")
-    return AccountProfile(chats, user_id, send_to)
+    return AccountProfile(chats, user_id, send_to, read_from)
 
 
 def is_chat_id(value):
@@ -162,6 +168,13 @@ def get_account(account, root: Path = ROOT):
 def get_chat(account, chat, action, root: Path = ROOT):
     profile = get_account(account, root)
     target = profile.chats.get(chat)
-    if target is None or not target.permits(action):
-        raise SessionError("This operation is not allowed for the selected chat.")
-    return profile, target
+    if target is not None and target.permits(action):
+        return profile, target
+    if action == "read" and profile.read_from == "*":
+        if target is not None:
+            return profile, target
+        if re.fullmatch(r"-?[1-9][0-9]{0,15}", chat):
+            chat_id = int(chat)
+            if is_chat_id(chat_id):
+                return profile, ChatProfile(chat_id, None, "read")
+    raise SessionError("This operation is not allowed for the selected chat.")
