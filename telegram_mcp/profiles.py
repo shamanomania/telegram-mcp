@@ -22,7 +22,7 @@ MESSAGE_LINK_OPTION = re.compile(rf"(?:single(?:=1)?|thread={POST_ID}|t=[0-9hms:
 @dataclass(frozen=True)
 class ChatProfile:
     chat_id: int
-    title: str
+    title: str | None
     access: str
     username: str | None = None
 
@@ -176,5 +176,5 @@ def get_chat(account, chat, action, root: Path = ROOT):
         if re.fullmatch(r"-?[1-9][0-9]{0,15}", chat):
             chat_id = int(chat)
             if is_chat_id(chat_id):
-                return profile, ChatProfile(chat_id, chat, "read")
+                return profile, ChatProfile(chat_id, None, "read")
     raise SessionError("This operation is not allowed for the selected chat.")

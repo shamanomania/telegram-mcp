@@ -41,6 +41,18 @@ class ChatScopeTest(unittest.TestCase):
             call("getChat", chat_id=TARGET.chat_id, deadline=ANY),
         ])
 
+    def test_uses_a_configured_title_even_when_it_equals_the_chat_id(self):
+        title = str(TARGET.chat_id)
+        target = ChatProfile(TARGET.chat_id, title, "read")
+        client = Mock()
+        client.call.side_effect = [
+            RequestError("getChat", {"code": 400, "message": "Chat not found"}),
+            {"chat_ids": [target.chat_id]},
+            {"id": target.chat_id, "title": title},
+        ]
+        self.assertEqual(server.verified_chat(client, target)["title"], title)
+        client.call.assert_any_call("searchChatsOnServer", query=title, limit=20, deadline=ANY)
+
     def test_resolves_renamed_chat_in_archive_by_id(self):
         client = Mock()
         missing = RequestError("getChat", {"code": 400, "message": "Chat not found"})
@@ -299,14 +311,14 @@ class ProfilesTest(unittest.TestCase):
 
     def test_reads_message_from_topic_link_without_searching_by_title(self):
         message = {
-            "chat_id": TARGET.chat_id, "id": 123,
+            "chat_id": TARGET.chat_id, "id": 123 << 20,
             "content": {"@type": "messageText", "text": {"text": "Example"}},
         }
         with patch.object(server, "LocalSession") as session:
             client = session.return_value.__enter__.return_value
             client.call.return_value = {"chat_id": TARGET.chat_id, "message": message}
             result = server.read_telegram_message("primary", "review", url="https://t.me/c/9876/42/123?single")
-            self.assertEqual(result["message_id"], 123)
+            self.assertEqual(result["message_id"], 123 << 20)
             client.call.assert_called_once_with("getMessageLinkInfo", url="https://t.me/c/9876/123?single&thread=42")
 
     def test_loads_private_chat_when_tdlib_cannot_resolve_link_on_cold_cache(self):
@@ -554,6 +566,52 @@ class WildcardReadTests(unittest.TestCase):
             get_chat("primary", "-1000000000001", "send", self.root)
         with self.assertRaises(SessionError):
             chat.normalize_message_link("https://t.me/c/2/42")
+
+    def test_reads_exact_link_and_rejects_another_message_in_the_same_chat(self):
+        self.configure(read_from="*")
+        chat_id = -1000000000001
+        url = "https://t.me/c/1/42"
+        message = {
+            "chat_id": chat_id,
+            "id": 42 << 20,
+            "content": {"@type": "messageText", "text": {"text": "Expected message"}},
+        }
+        with patch.object(server, "ROOT", self.root), patch.object(server, "LocalSession") as session:
+            client = session.return_value.__enter__.return_value
+            client.call.side_effect = [
+                {"chat_id": chat_id, "message": message},
+                {"chat_id": chat_id, "message": {**message, "id": 43 << 20}},
+            ]
+            result = server.read_telegram_message("primary", str(chat_id), url=url)
+            self.assertEqual(result["message_id"], 42 << 20)
+            with self.assertRaisesRegex(SessionError, "a different ID"):
+                server.read_telegram_message("primary", str(chat_id), url=url)
+        self.assertEqual(client.call.call_args_list, [call("getMessageLinkInfo", url=url)] * 2)
+        session.assert_called_with(account="primary", expected_user_id=123, root=self.root, legacy_credentials=False)
+
+    def test_reads_history_from_an_archive_chat_found_after_five_pages(self):
+        self.configure(read_from="*")
+        chat_id = -1000000000001
+        missing = RequestError("getChat", {"code": 400, "message": "Chat not found"})
+        exhausted = RequestError("loadChats", {"code": 404, "message": "Not Found"})
+        loaded = {"@type": "ok"}
+        message = {
+            "chat_id": chat_id,
+            "id": 52 << 20,
+            "content": {"@type": "messageText", "text": {"text": "Archived message"}},
+        }
+        with patch.object(server, "ROOT", self.root), patch.object(server, "LocalSession") as session:
+            client = session.return_value.__enter__.return_value
+            client.call.side_effect = [
+                missing, exhausted, missing,
+                *([loaded, missing] * 5),
+                loaded, {"id": chat_id, "title": "Older archive chat"},
+                {"messages": [message]},
+            ]
+            result = server.read_telegram_history("primary", str(chat_id), limit=1)
+        self.assertEqual(result["messages"][0]["message_id"], 52 << 20)
+        archive_loads = call("loadChats", chat_list={"@type": "chatListArchive"}, limit=100, deadline=ANY)
+        self.assertEqual(client.call.call_args_list.count(archive_loads), 6)
 
     def test_wildcard_requires_bound_account(self):
         config = {**self.config, "user_id": None, "read_from": "*"}

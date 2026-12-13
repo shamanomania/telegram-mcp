@@ -83,11 +83,9 @@ def load_chat(client, chat_id, *, title, username):
     elif chat_id > 0:
         return client.call("createPrivateChat", user_id=chat_id, force=False, deadline=deadline)
 
-    # A configured name can become stale. Recover by ID from the account's chats.
+    # Load pages until Telegram exhausts both lists or the shared deadline expires.
     chat_lists = ["chatListMain", "chatListArchive"]
-    for _ in range(5):
-        if not chat_lists:
-            break
+    while chat_lists:
         for list_type in chat_lists.copy():
             try:
                 client.call("loadChats", chat_list={"@type": list_type}, limit=100, deadline=deadline)
@@ -98,7 +96,7 @@ def load_chat(client, chat_id, *, title, username):
             chat = cached_chat(client, chat_id, deadline=deadline)
             if chat is not None:
                 return chat
-    raise SessionError("The configured chat was not found. Check its ID, title or public username.")
+    raise SessionError("The chat was not found. Check its ID, title or public username.")
 
 
 def chat_by_id(client, chat_id, *, title=None, username=None):
@@ -111,8 +109,7 @@ def chat_by_id(client, chat_id, *, title=None, username=None):
 
 
 def verified_chat(client, target):
-    title = None if target.title == str(target.chat_id) else target.title
-    return chat_by_id(client, target.chat_id, title=title, username=target.username)
+    return chat_by_id(client, target.chat_id, title=target.title, username=target.username)
 
 
 def message_data(message, target):
@@ -166,6 +163,11 @@ def read_telegram_message(
         raise SessionError("Pass either message_id or url.")
     if url is not None:
         url = target.normalize_message_link(url)
+        post_id = int(url.partition("?")[0].rsplit("/", 1)[1])
+        if post_id >= 2**31:
+            raise SessionError("The link contains an invalid Telegram post ID.")
+        # TDLib stores the server message ID above the 20 local ID bits.
+        message_id = post_id << 20
     else:
         validate_message_id(message_id)
     with open_session(account, profile) as client:
@@ -181,9 +183,10 @@ def read_telegram_message(
         else:
             verified_chat(client, target)
             message = client.call("getMessage", chat_id=target.chat_id, message_id=message_id)
-            if message.get("id") != message_id:
-                raise SessionError("Telegram returned a message with a different ID.")
-        return {"account": account, "chat": target.title, **message_data(message, target)}
+        item = message_data(message, target)
+        if item["message_id"] != message_id:
+            raise SessionError("Telegram returned a message with a different ID.")
+        return {"account": account, "chat": target.title or str(target.chat_id), **item}
 
 
 @telegram_tool(READ_ONLY)
@@ -212,7 +215,7 @@ def read_telegram_history(
     items = items[:limit]
     return {
         "account": account,
-        "chat": target.title,
+        "chat": target.title or str(target.chat_id),
         "messages": items,
         "next_before_message_id": items[-1]["message_id"] if items else None,
     }

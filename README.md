@@ -146,6 +146,18 @@ For a public chat, use its ID and add `--username @publicname` to `allow-chat`. 
 
 > Read the message at `https://t.me/c/1234567890/42` in `my-chat`.
 
+To opt in to reading any chat available to a signed-in account, use:
+
+```sh
+telegram-mcp read-from '*'
+```
+
+Pass a configured alias or the exact numeric chat ID as a string. For example, use
+`-1001234567890` with `https://t.me/c/1234567890/42`. The read wildcard only applies
+to read tools. To restrict reads to configured aliases again, run
+`telegram-mcp read-from configured`. Both commands accept `--account` (default: `primary`).
+Removing an alias with `remove-chat` still allows reads by ID while the wildcard is enabled.
+
 Use a message link from the chat you allowed. For a public link, configure the chat's username as shown above.
 
 <details>
@@ -159,7 +171,7 @@ telegram-mcp allow-chat send-test 123456789 --title "Saved Messages" --access re
 
 > Send "Telegram MCP is working" to `send-test` in Telegram.
 
-Use `--access send` for send-only access. Run the following command to remove access to the chat.
+Use `--access send` for send-only access in configured mode. Remove the configured alias with this command.
 
 ```sh
 telegram-mcp remove-chat send-test
@@ -175,12 +187,6 @@ Name one recipient per message: a configured alias, an exact `@username`, or a n
 known to your account. The wildcard applies to text sends, including to aliases configured for reading.
 Use `telegram-mcp send-to configured` to restore sending only to aliases with send access.
 Both commands accept `--account` (default: `primary`).
-
-Read tools use the allowed chat aliases by default. To read any chat accessible to a
-signed-in account, set `"read_from": "*"` under that account in the local
-`telegram-profiles.json`. Pass a configured alias or the exact numeric Telegram chat ID
-as a string. The wildcard applies only to reading. Remove `read_from` to use the
-configured read permissions again.
 
 </details>
 

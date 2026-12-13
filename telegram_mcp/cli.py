@@ -220,7 +220,10 @@ def argument_parser():
     remove_parser.add_argument("alias")
     send_to_parser = commands.add_parser("send-to", help="Choose which recipients this account can send text to.")
     add_account_option(send_to_parser)
-    send_to_parser.add_argument("recipients", choices=("configured", "*"), help="Quote '*' to allow any recipient.")
+    send_to_parser.add_argument("scope", choices=("configured", "*"), help="Quote '*' to allow any recipient.")
+    read_from_parser = commands.add_parser("read-from", help="Choose which chats this account can read.")
+    add_account_option(read_from_parser)
+    read_from_parser.add_argument("scope", choices=("configured", "*"), help="Quote '*' to allow any chat.")
     config_parser = commands.add_parser("client-config", help="Print a ready-to-paste stdio client configuration.")
     config_parser.add_argument("client", choices=("codex", "claude", "cursor", "vscode", "json"))
     doctor_parser = commands.add_parser("doctor", help="Check the local setup and optionally verify a Telegram session.")
@@ -250,12 +253,14 @@ def main(argv=None, *, legacy_root=None):
                 allow_chat(args)
             case "remove-chat":
                 remove_chat(args)
-            case "send-to":
+            case "send-to" | "read-from":
+                setting = args.command.replace("-", "_")
                 with edit_profiles(server.ROOT) as accounts:
                     if args.account not in accounts:
                         raise SessionError("Account profile missing. Run telegram-mcp setup first.")
-                    accounts[args.account]["send_to"] = args.recipients
-                print(f"Text recipients for {args.account}: {args.recipients}")
+                    accounts[args.account][setting] = args.scope
+                label = "Text recipients" if setting == "send_to" else "Readable chats"
+                print(f"{label} for {args.account}: {args.scope}")
             case "client-config":
                 print_client_config(
                     args.client, legacy_script=legacy_root / "server.py" if legacy else None,

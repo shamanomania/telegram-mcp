@@ -71,6 +71,21 @@ class SetupTest(unittest.TestCase):
         self.run_cli("send-to", "configured", "--account", "work")
         self.assertEqual(load_profiles(self.root)["work"].send_to, "configured")
 
+    def test_read_wildcard_is_reversible_and_leaves_send_policy_independent(self):
+        self.run_cli("setup")
+        self.run_cli("setup", "--account", "work")
+        with self.assertRaisesRegex(SystemExit, "login"):
+            self.run_cli("read-from", "*", "--account", "work")
+        with edit_profiles(self.root) as accounts:
+            accounts["work"]["user_id"] = 42
+        self.run_cli("read-from", "*", "--account", "work")
+        listed = server.list_telegram_chats()["accounts"]
+        self.assertEqual(listed["work"], {"chats": [], "read_from": "*"})
+        self.assertEqual(listed["primary"], {"chats": []})
+        self.assertEqual(load_profiles(self.root)["work"].send_to, "configured")
+        self.run_cli("read-from", "configured", "--account", "work")
+        self.assertEqual(load_profiles(self.root)["work"].read_from, "configured")
+
     def test_public_username_must_resolve_to_the_selected_id(self):
         self.run_cli("setup")
         with edit_profiles(self.root) as accounts:
